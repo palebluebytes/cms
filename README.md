@@ -41,7 +41,7 @@ files, a calendar — read through one **provider**, and you import the pairing 
 want:
 
 ```
-@palebluebytes/cms/files/google       fetchPhotos · listFiles · normalisePhotos · fetchBytes
+@palebluebytes/cms/files/google       fetchPhotos · listFiles · normalisePhotos · fetchBytes · exportFile
 @palebluebytes/cms/calendar/google    fetchEvents · listEvents · normaliseEvents
 @palebluebytes/cms/calendar/ics       fetchEvents · listEvents · normaliseEvents
 @palebluebytes/cms/auth               apiKey · bearer
@@ -257,6 +257,25 @@ metadata call.
 
 `fetchBytes` throws on `200 text/html`, which is what an unreadable file answers.
 Unguarded, that HTML gets cached as image bytes and fails somewhere far away.
+
+### Export
+
+```js
+const markdown = await exportFile(doc, { auth, mimeType: "text/markdown" }); // string
+```
+
+A Google Doc has no bytes of its own: no `webContentLink`, and `?alt=media` is
+refused. `exportFile` asks Drive to convert it — `files/{id}/export` — and returns
+the body as text. An API key is enough for a link-shared Doc. It takes an id or
+anything carrying one.
+
+**Markdown export downsamples embedded images.** For full resolution, export the
+same Doc again as `text/html` and lift the `data:image/*` URLs from that. Neither
+export is small — hundreds of kilobytes for a Doc with one photo in it.
+
+`exportFile` throws when the response's media type is not the one you asked for.
+That is the sign-in-page guard again, but it cannot simply refuse `text/html`
+the way `fetchBytes` does, because `text/html` is a legitimate export.
 
 ### Options
 
@@ -489,9 +508,9 @@ silently wrong data is the failure mode worth designing against.
 
 Throws on `!res.ok`, a repeated `pageToken`, `maxPages` exceeded, missing `auth`,
 a payload that contradicts what was asked for (media — or a calendar — that
-answers `text/html`), an iCalendar date or `DURATION` that cannot be read, an
-`RRULE` part the expander does not implement, and a never-ending series with no
-window to expand into.
+answers `text/html`, an export in any type but the one requested), an iCalendar
+date or `DURATION` that cannot be read, an `RRULE` part the expander does not
+implement, and a never-ending series with no window to expand into.
 
 Does **not** throw on an empty folder or an empty calendar — `fetchPhotos`
 returns `[]`.

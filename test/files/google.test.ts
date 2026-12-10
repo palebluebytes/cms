@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import { apiKey } from "../../src/auth.ts";
 import {
+	exportFile,
 	fetchBytes,
 	fetchPhotos,
 	listFiles,
@@ -11,7 +12,7 @@ import {
 	type ImageMediaMetadata,
 } from "../../src/files/google.ts";
 import { recordConsole } from "../support/console.ts";
-import { serve, serveBytes } from "../support/serve.ts";
+import { serve, serveBytes, serveText } from "../support/serve.ts";
 
 // Transport, normaliser and delivery. `listFiles` and `fetchBytes` take their
 // `fetch` as an option, so nothing here touches `globalThis.fetch` or the
@@ -434,4 +435,113 @@ test("an empty listing returns [] rather than throwing", async () => {
 	const { fetch } = serve([{ files: [] }]);
 
 	assert.deepEqual(await fetchPhotos({ folderId: FOLDER, auth, fetch }), []);
+});
+
+// ------------------------------------------------------------------ exportFile
+
+test("exportFile asks files/{id}/export for the requested type, authorised", async () => {
+	// A native Doc has no webContentLink and refuses alt=media: export is the
+	// only way its content leaves Drive.
+	const { fetch, requested } = serveText(["# Title"], {
+		contentType: "text/markdown; charset=UTF-8",
+	});
+
+	const text = await exportFile("doc123", {
+		auth,
+		mimeType: "text/markdown",
+		fetch,
+	});
+
+	assert.equal(text, "# Title");
+	assert.equal(requested.length, 1);
+	assert.equal(requested[0].origin, "https://www.googleapis.com");
+	assert.equal(requested[0].pathname, "/drive/v3/files/doc123/export");
+	assert.equal(requested[0].searchParams.get("mimeType"), "text/markdown");
+	assert.equal(requested[0].searchParams.get("key"), "test-key");
+	assert.equal(
+		requested[0].searchParams.get("alt"),
+		null,
+		"not a media download",
+	);
+});
+
+test("exportFile takes anything carrying an id", async () => {
+	const { fetch, requested } = serveText(["body"], {
+		contentType: "text/plain",
+	});
+
+	await exportFile({ id: "xyz" }, { auth, mimeType: "text/plain", fetch });
+
+	assert.equal(requested[0].pathname, "/drive/v3/files/xyz/export");
+});
+
+test("exportFile accepts text/html when text/html is what was asked for", async () => {
+	// The consumer exports a Doc as HTML to lift full-resolution images, so the
+	// sign-in-page guard cannot be fetchBytes's blanket refusal of HTML.
+	const html =
+		'<html><body><img src="data:image/png;base64,AAAA"></body></html>';
+	const { fetch } = serveText([html], {
+		contentType: "text/html; charset=utf-8",
+	});
+
+	assert.equal(
+		await exportFile("doc123", { auth, mimeType: "text/html", fetch }),
+		html,
+	);
+});
+
+test("exportFile compares media types, ignoring case and parameters", async () => {
+	const { fetch } = serveText(["# Title"], {
+		contentType: "Text/Markdown;charset=UTF-8",
+	});
+
+	assert.equal(
+		await exportFile("doc123", { auth, mimeType: "text/markdown", fetch }),
+		"# Title",
+	);
+});
+
+test("exportFile throws when Drive answers a different type than was asked for", async () => {
+	// The trap fetchBytes guards against, from the other side: a file the
+	// credential cannot read answers 200 with a sign-in page, which would
+	// otherwise be rendered as the post.
+	const { fetch } = serveText(["<html>Sign in</html>"], {
+		contentType: "text/html; charset=UTF-8",
+	});
+
+	await assert.rejects(
+		() => exportFile("doc123", { auth, mimeType: "text/markdown", fetch }),
+		(error: Error) => {
+			assert.match(error.message, /text\/html/);
+			assert.match(error.message, /doc123/);
+			assert.match(error.message, /text\/markdown/);
+			return true;
+		},
+	);
+});
+
+test("exportFile throws on a non-OK response, with the status", async () => {
+	const { fetch } = serveText([""], {
+		status: 403,
+		statusText: "Forbidden",
+		contentType: "application/json",
+	});
+
+	await assert.rejects(
+		() => exportFile("doc123", { auth, mimeType: "text/markdown", fetch }),
+		/Failed to export Drive file doc123 as text\/markdown: 403 Forbidden/,
+	);
+});
+
+test("exportFile throws immediately when no auth was passed", async () => {
+	const { fetch, requested } = serveText(["# Title"], {
+		contentType: "text/markdown",
+	});
+
+	await assert.rejects(
+		// @ts-expect-error — the omission the runtime guard exists for
+		() => exportFile("doc123", { mimeType: "text/markdown", fetch }),
+		/exportFile\(\) needs an `auth` option/,
+	);
+	assert.equal(requested.length, 0, "nothing was sent");
 });

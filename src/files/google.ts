@@ -326,3 +326,66 @@ export async function fetchBytes(
 
 	return new Uint8Array(await res.arrayBuffer());
 }
+
+/**
+ * A Google Doc — or any Google-native file — converted to `mimeType` and read as
+ * text: `files/{id}/export`.
+ *
+ * A native Doc has no bytes of its own to download. It carries no
+ * `webContentLink`, and `fetchBytes`'s `?alt=media` is refused for it; export is
+ * the only way its content leaves Drive. An API key is enough for a link-shared
+ * Doc.
+ *
+ * Takes an id or anything carrying one, so a whole `Doc` goes in as happily as
+ * `{ id }` or `"abc123"`.
+ *
+ * Makes no assumption about size: an export of a Doc with one photo in it runs to
+ * hundreds of kilobytes, and Markdown export DOWNSAMPLES embedded images — a
+ * consumer wanting them at full resolution exports `text/html` as well and lifts
+ * the `data:` URLs from that.
+ *
+ * THROWS WHEN THE ANSWER IS NOT WHAT WAS ASKED FOR. A file the credential cannot
+ * read answers `200 text/html` with a sign-in page — but `text/html` is also a
+ * perfectly good export format, so this cannot be `fetchBytes`'s blanket refusal
+ * of HTML. It compares the response's media type with the requested one instead,
+ * ignoring parameters such as `charset`, and refuses any other.
+ */
+export async function exportFile(
+	fileOrId: string | { id: string },
+	{
+		auth,
+		mimeType,
+		fetch: fetchImpl,
+	}: Pick<DriveOptions, "auth" | "fetch"> & {
+		/** The format to convert to — `text/markdown`, `text/html`, `text/plain`. */
+		mimeType: string;
+	},
+): Promise<string> {
+	requireAuth(auth, "exportFile");
+
+	const id = typeof fileOrId === "string" ? fileOrId : fileOrId.id;
+	const params = new URLSearchParams({ mimeType });
+
+	const res = await send(
+		`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}/export?${params}`,
+		{ auth, fetch: fetchImpl, what: `export Drive file ${id} as ${mimeType}` },
+	);
+
+	// `send` has refused a non-OK status; a 200 can still be the wrong document.
+	const type = res.headers.get("content-type") ?? "";
+	if (mediaType(type) !== mediaType(mimeType)) {
+		throw new Error(
+			`Drive answered 200 ${type || "with no content-type"} to an export of ` +
+				`file ${id} as ${mimeType}. That is not the export — if it is ` +
+				`text/html it is likely a sign-in page, and the credential cannot ` +
+				`read this file.`,
+		);
+	}
+
+	return res.text();
+}
+
+/** `text/HTML; charset=UTF-8` → `text/html`: the part a media type is compared on. */
+function mediaType(contentType: string): string {
+	return (contentType.split(";")[0] ?? "").trim().toLowerCase();
+}
