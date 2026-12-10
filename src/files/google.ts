@@ -1,11 +1,14 @@
 /**
  * Reading a folder of files out of Google Drive: the transport, the pure
- * normaliser that turns its payload into something a page can lay out, and the
- * one delivery primitive that works under every auth model.
+ * normalisers that turn its payload into something a page can lay out — photos,
+ * or Google Docs — and the two delivery primitives: bytes for a file that has
+ * them, an export for a Doc that does not.
  *
  * Nothing here filters, orders or formats. Which files you want, what order they
  * go in and what they are called on the page are the caller's decisions — see
- * the README's "What this package does not do".
+ * the README's "What this package does not do". The one restriction is
+ * `fetchDocs`'s, to Docs, and that is what the name promises rather than a
+ * choice made for the caller.
  */
 
 // The type-only import says `.js` and the value import says `.ts`, deliberately:
@@ -58,6 +61,8 @@ export interface DriveFile {
 	name: string;
 	mimeType: string;
 	modifiedTime: string;
+	/** Outside the base mask: present when asked for, as `fetchDocs` does. */
+	createdTime?: string;
 	description?: string;
 	webContentLink?: string;
 	imageMediaMetadata?: ImageMediaMetadata;
@@ -278,6 +283,76 @@ export function normalisePhotos(
  */
 export async function fetchPhotos(options: DriveOptions): Promise<Photo[]> {
 	return normalisePhotos(await listFiles(options));
+}
+
+/** What Drive calls a Google Doc. The one `mimeType` `fetchDocs` lists. */
+const DOC_MIME_TYPE = "application/vnd.google-apps.document";
+
+/**
+ * A Google Doc, as this package hands it over: the listing's metadata only. Its
+ * content is `exportFile`'s, in whichever format the caller wants.
+ */
+export interface Doc {
+	/** Drive file id — what `exportFile` takes. */
+	id: string;
+	/** The Doc's title, exactly as Drive has it. A Doc's name has no extension. */
+	name: string;
+	/**
+	 * RFC3339. `null` only for a payload that did not carry it — a fixture saved
+	 * from a listing that never asked, since `fetchDocs` always does. Never
+	 * fabricated from `modifiedTime`: which date a post is "from" is the site's
+	 * decision, and it cannot make it against a value it cannot tell was guessed.
+	 */
+	createdTime: string | null;
+	/** RFC3339. The only cache-busting input a consumer needs. */
+	modifiedTime: string;
+	/** Drive's description field, trimmed; `""` when unset. */
+	description: string;
+}
+
+/**
+ * Pure. Raw payload in, `Doc[]` out — no network, no clock, no environment.
+ *
+ * Interprets nothing about the files it is handed, `mimeType` included: the
+ * listing `fetchDocs` makes is what restricts it to Docs, so a fixture of
+ * anything else goes through unfiltered.
+ */
+export function normaliseDocs(
+	payload: DriveFilesPayload | null | undefined,
+): Doc[] {
+	return (payload?.files ?? []).map((file) => ({
+		id: file.id,
+		name: file.name,
+		createdTime: file.createdTime ?? null,
+		modifiedTime: file.modifiedTime,
+		description: (file.description || "").trim(),
+	}));
+}
+
+/**
+ * The Google Docs in a folder: `listFiles` restricted to Docs and asking for
+ * `createdTime` too, then `normaliseDocs`. One expression, as `fetchPhotos` is.
+ *
+ * `extraQuery` and `extraFields` still work, and still only add: the caller's
+ * query is AND-ed onto the Docs clause, and its fields onto `createdTime`.
+ *
+ * Returns `[]` for a folder with no Docs in it, rather than throwing — the same
+ * ambiguity, and the same remedy, as `fetchPhotos`.
+ */
+export async function fetchDocs(options: DriveOptions): Promise<Doc[]> {
+	const { extraQuery, extraFields = [] } = options;
+	const docsOnly = `mimeType = '${DOC_MIME_TYPE}'`;
+
+	return normaliseDocs(
+		await listFiles({
+			...options,
+			extraQuery: extraQuery ? `${docsOnly} and (${extraQuery})` : docsOnly,
+			extraFields: [
+				"createdTime",
+				...extraFields.filter((field) => field !== "createdTime"),
+			],
+		}),
+	);
 }
 
 /**

@@ -45,9 +45,10 @@ returns `undefined`, deliberately.
 
 ## The normalisers must stay pure
 
-`normalisePhotos` and `normaliseEvents` take a payload and return data, and their
-**only effect is that return value** — the general rule, of which no network, no
-clock, no environment and no locale are the four cases that bite. A `new Date()`
+`normalisePhotos`, `normaliseDocs` and `normaliseEvents` take a payload and
+return data, and their **only effect is that return value** — the general rule,
+of which no network, no clock, no environment and no locale are the four cases
+that bite. A `new Date()`
 or a `toLocaleDateString` in there breaks nothing visibly; it just makes the
 function untestable at the point it is most worth testing, which is the property
 the whole testing story rests on.
@@ -55,11 +56,11 @@ the whole testing story rests on.
 A `console.warn` is the one that got in, precisely because it is none of those
 four — it lived in `displayDimensions` until
 [`ADR-0002`](../adr/0002-the-normalisers-report-nothing.md). No normaliser reports
-anything now, and each of the three has a test that fails if it starts:
+anything now, and each of the four has a test that fails if it starts:
 `recordConsole` from `test/support/console.ts`, in
-`test/files/google.test.ts`, `test/calendar/google.test.ts` and
-`test/calendar/ics.test.ts`. A new provider without one is a normaliser nothing
-holds to silence.
+`test/files/google.test.ts` (twice: photos and Docs),
+`test/calendar/google.test.ts` and `test/calendar/ics.test.ts`. A new provider
+or normaliser without one is a normaliser nothing holds to silence.
 
 ## The page walk is one module, and it is not in the transports
 

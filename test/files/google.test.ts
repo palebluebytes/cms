@@ -5,8 +5,10 @@ import { apiKey } from "../../src/auth.ts";
 import {
 	exportFile,
 	fetchBytes,
+	fetchDocs,
 	fetchPhotos,
 	listFiles,
+	normaliseDocs,
 	normalisePhotos,
 	type DriveFile,
 	type ImageMediaMetadata,
@@ -544,4 +546,177 @@ test("exportFile throws immediately when no auth was passed", async () => {
 		/exportFile\(\) needs an `auth` option/,
 	);
 	assert.equal(requested.length, 0, "nothing was sent");
+});
+
+// ----------------------------------------------------------------- normaliseDocs
+
+const DOC = "application/vnd.google-apps.document";
+
+// A raw `files.list` entry for a Doc under `fetchDocs`'s mask: no dimensions,
+// no webContentLink, and a createdTime.
+function doc(name: string, extra: Partial<DriveFile> = {}): DriveFile {
+	return {
+		id: `id-${name}`,
+		name,
+		mimeType: DOC,
+		createdTime: "2026-11-01T09:00:00.000Z",
+		modifiedTime: "2026-12-01T10:00:00.000Z",
+		...extra,
+	};
+}
+
+test("normaliseDocs hands over id, name, both times and the description", () => {
+	const docs = normaliseDocs({
+		files: [doc("First post", { id: "abc", description: "  A summary  " })],
+	});
+
+	assert.deepEqual(docs, [
+		{
+			id: "abc",
+			name: "First post",
+			createdTime: "2026-11-01T09:00:00.000Z",
+			modifiedTime: "2026-12-01T10:00:00.000Z",
+			description: "A summary",
+		},
+	]);
+});
+
+test("normaliseDocs: an unset description is an empty string, not absent", () => {
+	const [first] = normaliseDocs({ files: [doc("Untitled")] });
+
+	assert.equal(first.description, "");
+});
+
+test("normaliseDocs: a missing createdTime is null, never borrowed from modifiedTime", () => {
+	// A fixture saved from a listing that did not ask for it. Which date a post
+	// is from is the site's call, and it cannot make it against a guess.
+	const [first] = normaliseDocs({
+		files: [doc("Old fixture", { createdTime: undefined })],
+	});
+
+	assert.equal(first.createdTime, null);
+	assert.equal(first.modifiedTime, "2026-12-01T10:00:00.000Z");
+});
+
+test("normaliseDocs: an empty or absent payload normalises to an empty array", () => {
+	assert.deepEqual(normaliseDocs({ files: [] }), []);
+	assert.deepEqual(normaliseDocs({}), []);
+	assert.deepEqual(normaliseDocs(null), []);
+	assert.deepEqual(normaliseDocs(undefined), []);
+});
+
+test("normaliseDocs has no effect other than its return value", () => {
+	// See the normalisePhotos case above, and ADR-0002.
+	const said = recordConsole(() =>
+		normaliseDocs({ files: [doc("Quiet", { createdTime: undefined })] }),
+	);
+
+	assert.deepEqual(said, [], "the normaliser reached for the console");
+});
+
+// --------------------------------------------------------------------- fetchDocs
+
+test("fetchDocs lists only Docs, in the folder, out of the trash", async () => {
+	const { fetch, requested } = serve([{ files: [] }]);
+
+	await fetchDocs({ folderId: FOLDER, auth, fetch });
+
+	const q = param(requested[0], "q");
+	assert.match(q, /'folder-id' in parents/);
+	assert.match(q, /trashed = false/);
+	assert.match(q, /mimeType = 'application\/vnd\.google-apps\.document'/);
+	assert.equal(requested[0].searchParams.get("key"), "test-key");
+});
+
+test("fetchDocs asks for createdTime, and keeps the base mask and nextPageToken", async () => {
+	const { fetch, requested } = serve([{ files: [] }]);
+
+	await fetchDocs({ folderId: FOLDER, auth, fetch });
+
+	const fields = param(requested[0], "fields");
+	assert.match(fields, /^nextPageToken,files\(/);
+	assert.match(fields, /createdTime/);
+	assert.match(fields, /modifiedTime/);
+	assert.match(fields, /description/);
+});
+
+test("fetchDocs AND-s the caller's extraQuery onto the Docs clause", async () => {
+	const { fetch, requested } = serve([{ files: [] }]);
+
+	await fetchDocs({
+		folderId: FOLDER,
+		auth,
+		fetch,
+		extraQuery: "name contains 'draft' or name contains 'post'",
+	});
+
+	const q = param(requested[0], "q");
+	// Parenthesised, so the caller's `or` cannot escape the Docs restriction.
+	assert.match(
+		q,
+		/mimeType = 'application\/vnd\.google-apps\.document' and \(name contains 'draft' or name contains 'post'\)/,
+	);
+});
+
+test("fetchDocs merges the caller's extraFields, asking for createdTime once", async () => {
+	const { fetch, requested } = serve([{ files: [] }]);
+
+	await fetchDocs({
+		folderId: FOLDER,
+		auth,
+		fetch,
+		extraFields: ["createdTime", "lastModifyingUser(displayName)"],
+	});
+
+	const fields = param(requested[0], "fields");
+	assert.match(fields, /lastModifyingUser\(displayName\)/);
+	assert.equal(fields.match(/createdTime/g)?.length, 1);
+});
+
+test("fetchDocs follows the page walk and normalises every page", async () => {
+	const { fetch, requested } = serve([
+		{ files: [doc("One", { id: "a" })], nextPageToken: "token-2" },
+		{ files: [doc("Two", { id: "b" })] },
+	]);
+
+	const docs = await fetchDocs({ folderId: FOLDER, auth, fetch });
+
+	assert.equal(requested.length, 2);
+	assert.equal(requested[1].searchParams.get("pageToken"), "token-2");
+	assert.match(param(requested[1], "q"), /google-apps\.document/);
+	assert.deepEqual(
+		docs.map((d) => d.id),
+		["a", "b"],
+	);
+	assert.equal(docs[1].createdTime, "2026-11-01T09:00:00.000Z");
+});
+
+test("fetchDocs throws on a non-OK listing", async () => {
+	const { fetch } = serve([{}], { status: 403, statusText: "Forbidden" });
+
+	await assert.rejects(
+		() => fetchDocs({ folderId: FOLDER, auth, fetch }),
+		/Failed to read folder: 403 Forbidden/,
+	);
+});
+
+test("fetchDocs throws immediately when no auth was passed", async () => {
+	const { fetch } = serve([{ files: [] }]);
+
+	await assert.rejects(
+		// @ts-expect-error — the omission the runtime guard exists for
+		() => fetchDocs({ folderId: FOLDER, fetch }),
+		/auth/i,
+	);
+});
+
+test("a whole Doc goes into exportFile", async () => {
+	const { fetch, requested } = serveText(["# One"], {
+		contentType: "text/markdown",
+	});
+	const [first] = normaliseDocs({ files: [doc("One", { id: "doc-a" })] });
+
+	await exportFile(first, { auth, mimeType: "text/markdown", fetch });
+
+	assert.equal(requested[0].pathname, "/drive/v3/files/doc-a/export");
 });

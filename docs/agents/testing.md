@@ -57,7 +57,7 @@ is the one thing a transport test must not do.
 
 `recordConsole` in `test/support/console.ts` runs a normaliser with every
 `console` method replaced and returns what it called, which must be nothing —
-[`ADR-0002`](../adr/0002-the-normalisers-report-nothing.md). Both normalisers have
+[`ADR-0002`](../adr/0002-the-normalisers-report-nothing.md). Every normaliser has
 one, because `console` is in `lib.dom` and so a call to it compiles clean inside
 `src`: nothing else here would go red.
 
