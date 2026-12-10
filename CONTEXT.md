@@ -11,8 +11,11 @@ the glossary; the traps live in [`AGENTS.md`](AGENTS.md) and the usage in
 One kind of listing this package can read — a folder of files, a calendar — as a
 Transport and a Normaliser plus the function composing the two. There are exactly
 two, one entry point per provider of each: `listFiles` / `normalisePhotos` /
-`fetchPhotos`, and `listEvents` / `normaliseEvents` / `fetchEvents`. A shape the
-code follows and deliberately not a module it instantiates —
+`fetchPhotos`, and `listEvents` / `normaliseEvents` / `fetchEvents`. One
+Transport may feed more than one Normaliser: the folder's `listFiles` also feeds
+`normaliseDocs` / `fetchDocs`, the same resource read for Google Docs rather than
+photos — not a third resource. A shape the code follows and deliberately not a
+module it instantiates —
 [`ADR-0003`](docs/adr/0003-the-resource-shape-is-a-convention.md).
 _Avoid_: source, integration
 

@@ -42,6 +42,7 @@ want:
 
 ```
 @palebluebytes/cms/files/google       fetchPhotos · listFiles · normalisePhotos · fetchBytes
+                                      fetchDocs · normaliseDocs · exportFile
 @palebluebytes/cms/calendar/google    fetchEvents · listEvents · normaliseEvents
 @palebluebytes/cms/calendar/ics       fetchEvents · listEvents · normaliseEvents
 @palebluebytes/cms/auth               apiKey · bearer
@@ -257,6 +258,50 @@ metadata call.
 
 `fetchBytes` throws on `200 text/html`, which is what an unreadable file answers.
 Unguarded, that HTML gets cached as image bytes and fails somewhere far away.
+
+### `Doc`
+
+```js
+const docs = await fetchDocs({ folderId, auth });
+```
+
+The Google Docs in a folder: `listFiles` with
+`mimeType = 'application/vnd.google-apps.document'` AND-ed onto the query and
+`createdTime` added to the mask, then `normaliseDocs`. Your own `extraQuery` and
+`extraFields` still add to those rather than replacing them. Metadata only — the
+text is `exportFile`'s, below.
+
+| Field          | Type           | Always? | Notes                                                       |
+| -------------- | -------------- | ------- | ----------------------------------------------------------- |
+| `id`           | string         | ✅      | What `exportFile` takes                                     |
+| `name`         | string         | ✅      | The Doc's title, exactly as Drive has it                    |
+| `createdTime`  | string \| null | —       | RFC3339; `null` only from a payload that never asked for it |
+| `modifiedTime` | string         | ✅      | RFC3339; the only cache-busting input you need              |
+| `description`  | string         | ✅      | Drive's field, trimmed; `""` when unset                     |
+
+`createdTime` is never borrowed from `modifiedTime`: which date a post is "from"
+is yours to decide, and you cannot decide it against a value you cannot tell was
+guessed. `fetchDocs` always asks for it, so it is `null` only for a fixture saved
+from some other listing.
+
+### Export
+
+```js
+const markdown = await exportFile(doc, { auth, mimeType: "text/markdown" }); // string
+```
+
+A Google Doc has no bytes of its own: no `webContentLink`, and `?alt=media` is
+refused. `exportFile` asks Drive to convert it — `files/{id}/export` — and returns
+the body as text. An API key is enough for a link-shared Doc. It takes an id or
+anything carrying one.
+
+**Markdown export downsamples embedded images.** For full resolution, export the
+same Doc again as `text/html` and lift the `data:image/*` URLs from that. Neither
+export is small — hundreds of kilobytes for a Doc with one photo in it.
+
+`exportFile` throws when the response's media type is not the one you asked for.
+That is the sign-in-page guard again, but it cannot simply refuse `text/html`
+the way `fetchBytes` does, because `text/html` is a legitimate export.
 
 ### Options
 
@@ -489,12 +534,12 @@ silently wrong data is the failure mode worth designing against.
 
 Throws on `!res.ok`, a repeated `pageToken`, `maxPages` exceeded, missing `auth`,
 a payload that contradicts what was asked for (media — or a calendar — that
-answers `text/html`), an iCalendar date or `DURATION` that cannot be read, an
-`RRULE` part the expander does not implement, and a never-ending series with no
-window to expand into.
+answers `text/html`, an export in any type but the one requested), an iCalendar
+date or `DURATION` that cannot be read, an `RRULE` part the expander does not
+implement, and a never-ending series with no window to expand into.
 
-Does **not** throw on an empty folder or an empty calendar — `fetchPhotos`
-returns `[]`.
+Does **not** throw on an empty folder or an empty calendar — `fetchPhotos` and
+`fetchDocs` return `[]`.
 
 > **The hazard behind that last line.** Drive answers a listing against a folder
 > your key can no longer read with `200 {"files": []}`, so a sharing change reads
