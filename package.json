@@ -1,6 +1,6 @@
 {
 	"name": "@palebluebytes/cms",
-	"version": "0.3.0",
+	"version": "0.4.0",
 	"description": "Read a Drive folder, a Google Calendar or any .ics URL at build time, as a CMS for a static site",
 	"type": "module",
 	"license": "MIT",
