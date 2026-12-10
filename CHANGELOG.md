@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.4.0](https://github.com/palebluebytes/cms/compare/v0.3.0...v0.4.0) (2026-12-10)
+
+
+### Features
+
+* **files:** export a google doc as text with exportFile ([41b3346](https://github.com/palebluebytes/cms/commit/41b33460a0dccb5787757a9ca34cad2531c1c45b))
+* **files:** list the google docs in a folder with fetchDocs ([e2af372](https://github.com/palebluebytes/cms/commit/e2af372bda867bde17642006a2a0d18996344d60))
+* **files:** read google docs with fetchDocs and exportFile ([8bd38e4](https://github.com/palebluebytes/cms/commit/8bd38e474a8a652a95c771938929fcc2b1a1f86e))
+
 ## [0.3.0](https://github.com/palebluebytes/cms/compare/v0.2.0...v0.3.0) (2026-08-17)
 
 
