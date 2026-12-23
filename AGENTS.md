@@ -41,8 +41,8 @@ Two traps bear on every change:
 
 ## Working the repo
 
-- **Issues** live as GitHub issues on `palebluebytes/cms`, driven through
-  the `gh` CLI: [`docs/agents/issue-tracker.md`](docs/agents/issue-tracker.md)
+- **Issues** live as GitHub issues on `palebluebytes/cms`:
+  [`docs/agents/issue-tracker.md`](docs/agents/issue-tracker.md)
 - **Triage labels** are the five canonical strings, unrenamed: `needs-triage`,
   `needs-info`, `ready-for-agent`, `ready-for-human`, `wontfix`.
 - **Domain docs** — `CONTEXT.md` and `docs/adr/`, both created lazily:
