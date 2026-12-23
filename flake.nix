@@ -30,10 +30,6 @@
             # nixpkgs can move pnpm_10, so re-check both after `nix flake
             # update`.
             pkgs.pnpm_10
-
-            # The engineering skills in docs/agents/ shell out to `gh` for
-            # every issue and triage operation.
-            pkgs.gh
           ];
         };
       });
